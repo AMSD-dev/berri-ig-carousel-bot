@@ -1,0 +1,49 @@
+name: Berri Instagram Carousel
+
+on:
+  schedule:
+    - cron: "30 15 * * *" # Daily at 15:30 UTC = 10:30 AM Toronto in winter, 11:30 AM in summer
+  workflow_dispatch: # Manual "Run workflow" button in GitHub
+    inputs:
+      format:
+        description: "Optional format override (meal_blueprint, myth, this_or_that, smart_swaps, challenge, logging_101, mindset)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Generate slides and upload to Google Drive
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          FORMAT: ${{ github.event.inputs.format }}
+        run: npm start
+
+      - name: Commit updated topic history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history.json
+          git diff --staged --quiet || (git commit -m "chore: record generated carousel topic" && git push)
