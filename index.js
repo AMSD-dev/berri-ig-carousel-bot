@@ -74,11 +74,38 @@ function saveHistory(data) {
   fs.writeFileSync(path.resolve("history.json"), JSON.stringify(data, null, 2) + "\n");
 }
 
+const TIME_ZONE = "America/Toronto";
+const WEEKDAY_INDEX = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+// Read the weekday name in Toronto directly. No date text is parsed back into
+// a date, so the server's own time zone and Node version can't change the answer.
+function torontoWeekday(date = new Date()) {
+  const name = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, weekday: "short" }).format(date);
+  const index = WEEKDAY_INDEX[name];
+  if (index === undefined) throw new Error(`Could not work out weekday (got "${name}")`);
+  return index;
+}
+
+// Today's date in Toronto as YYYY-MM-DD (for folder names).
+function torontoDateTag(date = new Date()) {
+  return date.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+}
+
+// Pick today's format. Stops with a clear error instead of guessing.
 function todaysFormat(date = new Date()) {
-  if (process.env.FORMAT && FORMATS[process.env.FORMAT]) return process.env.FORMAT;
-  // Use Toronto time so a late-UTC run never lands on the wrong weekday
-  const weekday = new Date(date.toLocaleString("en-US", { timeZone: "America/Toronto" })).getDay();
-  return WEEKLY_SCHEDULE[weekday];
+  const override = (process.env.FORMAT || "").trim();
+  if (override) {
+    if (!FORMATS[override]) {
+      throw new Error(`Unknown FORMAT "${override}". Valid formats: ${Object.keys(FORMATS).join(", ")}`);
+    }
+    return { formatKey: override, manual: true };
+  }
+  const weekday = torontoWeekday(date);
+  const formatKey = WEEKLY_SCHEDULE[weekday];
+  if (!formatKey || !FORMATS[formatKey]) {
+    throw new Error(`The weekly schedule has no valid format for weekday ${weekday} (got "${formatKey}")`);
+  }
+  return { formatKey, manual: false };
 }
 
 function pickNextTopic(formatKey, history) {
@@ -744,12 +771,18 @@ async function main() {
   if (PREVIEW) return runPreview();
 
   const history = readHistory();
-  const formatKey = todaysFormat();
+  const now = new Date();
+  const { formatKey, manual } = todaysFormat(now);
   const { topic, cycleReset } = pickNextTopic(formatKey, history);
-  console.log(`Format: ${formatKey} | Topic: ${topic}`);
+  const torontoTime = now.toLocaleString("en-CA", { timeZone: TIME_ZONE, dateStyle: "short", timeStyle: "short" });
+  const weekdayName = Object.keys(WEEKDAY_INDEX)[torontoWeekday(now)];
+  console.log(
+    `Toronto time: ${torontoTime} | Weekday: ${weekdayName} | Trigger: ${process.env.GITHUB_EVENT_NAME || "local"} | ` +
+      `Format: ${formatKey}${manual ? " (manual override)" : ""} | Topic: ${topic}`
+  );
 
   const plan = await generateCarouselPlan(formatKey, topic);
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = torontoDateTag(now);
   const localDir = path.resolve("tmp_output", dateTag);
   const { files } = await renderCarousel(plan, localDir, { fetchPhotos: true });
 
