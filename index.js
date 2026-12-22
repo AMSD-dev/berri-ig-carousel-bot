@@ -63,15 +63,24 @@ function sanitizeText(text) {
 // Topic selection
 // ---------------------------------------------------------------------------
 
+// history.json is the main record of what has been posted:
+//   used:  topics used so far in each format's current cycle
+//   posts: the last 60 posts, each { date (Toronto YYYY-MM-DD), format, topic, trigger }
+const MAX_POSTS = 60;
+
 function readHistory() {
   const filePath = path.resolve("history.json");
-  if (!fs.existsSync(filePath)) return { used: {} };
+  if (!fs.existsSync(filePath)) return { used: {}, posts: [] };
   const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  return { used: parsed.used && typeof parsed.used === "object" ? parsed.used : {} };
+  return {
+    used: parsed.used && typeof parsed.used === "object" ? parsed.used : {},
+    posts: Array.isArray(parsed.posts) ? parsed.posts.filter((p) => p && p.date && p.format && p.topic) : [],
+  };
 }
 
 function saveHistory(data) {
-  fs.writeFileSync(path.resolve("history.json"), JSON.stringify(data, null, 2) + "\n");
+  const out = { used: data.used, posts: data.posts.slice(-MAX_POSTS) };
+  fs.writeFileSync(path.resolve("history.json"), JSON.stringify(out, null, 2) + "\n");
 }
 
 const TIME_ZONE = "America/Toronto";
@@ -108,12 +117,30 @@ function todaysFormat(date = new Date()) {
   return { formatKey, manual: false };
 }
 
-function pickNextTopic(formatKey, history) {
+// Drive folder names cut the topic at 40 characters, so topics are compared on
+// their first 40 characters everywhere.
+function topicKey(topic) {
+  return String(topic).slice(0, 40).trim().toLowerCase();
+}
+
+// A topic counts as used if it is in history.json (this cycle or the post log)
+// or in a Drive folder name. Unused topics go first, in list order. Once every
+// topic has been used, the one used longest ago comes back first.
+function pickNextTopic(formatKey, history, driveFolders = []) {
   const topics = FORMATS[formatKey].topics;
-  const used = new Set((history.used[formatKey] || []).map((t) => t.toLowerCase()));
-  const remaining = topics.filter((t) => !used.has(t.toLowerCase()));
-  const cycleReset = remaining.length === 0;
-  return { topic: (cycleReset ? topics : remaining)[0], cycleReset };
+  const lastUsed = new Map(); // topic key -> most recent date it was used
+  const mark = (topic, date = "0000-00-00") => {
+    const k = topicKey(topic);
+    if (!lastUsed.has(k) || lastUsed.get(k) < date) lastUsed.set(k, date);
+  };
+  for (const t of history.used[formatKey] || []) mark(t);
+  for (const p of history.posts) if (p.format === formatKey) mark(p.topic, p.date);
+  for (const f of driveFolders) if (f.format === formatKey) mark(f.topic, f.date);
+
+  const fresh = topics.filter((t) => !lastUsed.has(topicKey(t)));
+  if (fresh.length > 0) return { topic: fresh[0], cycleReset: false };
+  const oldestFirst = [...topics].sort((a, b) => lastUsed.get(topicKey(a)).localeCompare(lastUsed.get(topicKey(b))));
+  return { topic: oldestFirst[0], cycleReset: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +187,8 @@ async function generateCarouselPlan(formatKey, topic) {
         const response = await ai.models.generateContent({
           model,
           contents: prompt,
-          config: { ...schemaConfig, abortSignal: AbortSignal.timeout(30000) },
+          // Newer Gemini models "think" before answering, which can take over a minute
+          config: { ...schemaConfig, abortSignal: AbortSignal.timeout(120000) },
         });
         const parsed = JSON.parse(response.text);
         if (!Array.isArray(parsed.slides) || parsed.slides.length < 5) {
@@ -176,6 +204,7 @@ async function generateCarouselPlan(formatKey, topic) {
       }
     }
   }
+  if (lastError && typeof lastError === "object") lastError.source = "gemini";
   throw lastError;
 }
 
@@ -687,6 +716,41 @@ async function createDriveSubfolder(drive, parentId, folderName) {
   return res.data.id;
 }
 
+// All carousel folders inside the main Drive folder (not ones in the trash).
+async function listDriveFolders(drive, parentId) {
+  const folders = [];
+  let pageToken;
+  do {
+    const res = await drive.files.list({
+      q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      fields: "nextPageToken, files(id, name)",
+      pageSize: 1000,
+      pageToken,
+    });
+    folders.push(...(res.data.files || []));
+    pageToken = res.data.nextPageToken;
+  } while (pageToken);
+  return folders;
+}
+
+const UPLOADING_SUFFIX = " (uploading)";
+
+// "2026-12-22 - Berri - MYTH vs FACT - Only Dairy Gives You Calcium" -> parts
+function parseDriveFolderName(name) {
+  const m = String(name).match(/^(\d{4}-\d{2}-\d{2}) - Berri - (.+?) - (.+?)( \(uploading\))?$/);
+  if (!m) return null;
+  const format = Object.keys(FORMATS).find((k) => FORMATS[k].tag === m[2]) || null;
+  return { date: m[1], format, topic: m[3].trim(), uploading: Boolean(m[4]) };
+}
+
+async function renameDriveFile(drive, fileId, name) {
+  await drive.files.update({ fileId, requestBody: { name }, fields: "id" });
+}
+
+async function trashDriveFile(drive, fileId) {
+  await drive.files.update({ fileId, requestBody: { trashed: true }, fields: "id" });
+}
+
 async function uploadFileToDrive(drive, filePath, mimeType, folderId) {
   await drive.files.create({
     requestBody: { name: path.basename(filePath), parents: [folderId] },
@@ -710,7 +774,13 @@ async function renderCarousel(plan, localDir, { fetchPhotos }) {
   for (let i = 0; i < total; i++) {
     let photoBuf = null;
     if (fetchPhotos && slideWantsPhoto(plan.format, i + 1, total)) {
-      const photo = await fetchUnsplashPhoto(plan.slides[i].photo_query, i, usedPhotoIds);
+      let photo;
+      try {
+        photo = await fetchUnsplashPhoto(plan.slides[i].photo_query, i, usedPhotoIds);
+      } catch (err) {
+        if (err && typeof err === "object") err.source = "unsplash";
+        throw err;
+      }
       photoBuf = photo.buffer;
       photoCredits.push(photo.creditLine);
     }
@@ -767,45 +837,137 @@ async function runPreview() {
   }
 }
 
+function isForced() {
+  return ["true", "1", "yes"].includes((process.env.FORCE || "").trim().toLowerCase());
+}
+
 async function main() {
   if (PREVIEW) return runPreview();
 
-  const history = readHistory();
   const now = new Date();
+  const today = torontoDateTag(now);
+  const trigger = process.env.GITHUB_EVENT_NAME || "local";
+  const force = isForced();
+  const history = readHistory();
   const { formatKey, manual } = todaysFormat(now);
-  const { topic, cycleReset } = pickNextTopic(formatKey, history);
-  const torontoTime = now.toLocaleString("en-CA", { timeZone: TIME_ZONE, dateStyle: "short", timeStyle: "short" });
-  const weekdayName = Object.keys(WEEKDAY_INDEX)[torontoWeekday(now)];
-  console.log(
-    `Toronto time: ${torontoTime} | Weekday: ${weekdayName} | Trigger: ${process.env.GITHUB_EVENT_NAME || "local"} | ` +
-      `Format: ${formatKey}${manual ? " (manual override)" : ""} | Topic: ${topic}`
-  );
 
-  const plan = await generateCarouselPlan(formatKey, topic);
-  const dateTag = torontoDateTag(now);
-  const localDir = path.resolve("tmp_output", dateTag);
-  const { files } = await renderCarousel(plan, localDir, { fetchPhotos: true });
-
+  // Check Drive before making anything (this also catches an expired Drive
+  // sign-in early, before any Gemini quota is used).
   const folderId = process.env.GDRIVE_FOLDER_ID?.trim();
   if (!folderId) throw new Error("Missing GDRIVE_FOLDER_ID environment variable.");
   const drive = await getDriveClient();
-  const subfolderId = await createDriveSubfolder(
-    drive,
-    folderId,
-    `${dateTag} - Berri - ${FORMATS[plan.format].tag} - ${plan.topic.slice(0, 40)}`
-  );
-  for (const item of files) {
-    await uploadFileToDrive(drive, item.filePath, item.mimeType, subfolderId);
+  const allFolders = await listDriveFolders(drive, folderId);
+
+  // Leftovers from a run that was cut off part-way through uploading
+  for (const f of allFolders.filter((f) => parseDriveFolderName(f.name)?.uploading)) {
+    console.log(`Moving an unfinished upload folder to the Drive trash: "${f.name}"`);
+    await trashDriveFile(drive, f.id);
+  }
+  const driveFolders = allFolders.map((f) => parseDriveFolderName(f.name)).filter((f) => f && !f.uploading);
+
+  const torontoTime = now.toLocaleString("en-CA", { timeZone: TIME_ZONE, dateStyle: "short", timeStyle: "short" });
+  const weekdayName = Object.keys(WEEKDAY_INDEX)[torontoWeekday(now)];
+  const status = (topicText) =>
+    `Toronto time: ${torontoTime} | Weekday: ${weekdayName} | Trigger: ${trigger} | ` +
+    `Format: ${formatKey}${manual ? " (manual override)" : ""} | Topic: ${topicText}`;
+
+  // Stop if today has already been posted, unless "force" was ticked.
+  const inHistory = history.posts.find((p) => p.date === today);
+  const inDrive = driveFolders.find((f) => f.date === today);
+  if ((inHistory || inDrive) && !force) {
+    console.log(status("(none, already posted today)"));
+    const where = inHistory
+      ? `history.json already has a post for ${today} ("${inHistory.topic}")`
+      : `Google Drive already has a folder for ${today} ("${inDrive.topic}")`;
+    console.log(`Nothing to do: ${where}. To make another one anyway, run the workflow by hand and tick "force".`);
+    return;
+  }
+
+  const { topic, cycleReset } = pickNextTopic(formatKey, history, driveFolders);
+  console.log(status(topic) + (force ? " | Force: yes" : ""));
+  if (force && (inHistory || inDrive)) console.log(`"force" is ticked, so making another post for ${today}.`);
+
+  const plan = await generateCarouselPlan(formatKey, topic);
+  const localDir = path.resolve("tmp_output", today);
+  const { files } = await renderCarousel(plan, localDir, { fetchPhotos: true });
+
+  // Upload into a folder marked "(uploading)", then give it its real name.
+  // If anything fails, the half-finished folder goes to the Drive trash.
+  const folderName = `${today} - Berri - ${FORMATS[plan.format].tag} - ${plan.topic.slice(0, 40).trim()}`;
+  const subfolderId = await createDriveSubfolder(drive, folderId, folderName + UPLOADING_SUFFIX);
+  try {
+    for (const item of files) {
+      await uploadFileToDrive(drive, item.filePath, item.mimeType, subfolderId);
+    }
+    await renameDriveFile(drive, subfolderId, folderName);
+  } catch (err) {
+    try {
+      await trashDriveFile(drive, subfolderId);
+      console.warn("Upload failed, so the unfinished Drive folder was moved to the trash.");
+    } catch (cleanupErr) {
+      console.warn(`Upload failed, and the unfinished folder could not be trashed: ${cleanupErr?.message || cleanupErr}`);
+    }
+    throw err;
   }
 
   const prev = history.used[formatKey] || [];
   history.used[formatKey] = cycleReset ? [topic] : [...prev, topic];
+  history.posts.push({ date: today, format: formatKey, topic, trigger });
   saveHistory(history);
 
-  console.log(`Uploaded ${plan.format} carousel "${plan.topic}" to Drive folder ${subfolderId}.`);
+  console.log(`Uploaded ${plan.format} carousel "${plan.topic}" to Drive folder "${folderName}".`);
+}
+
+// A plain-English line for the errors that come up most often.
+function explainError(err) {
+  const text = [
+    err?.message,
+    err?.name,
+    err?.response?.data?.error,
+    err?.response?.data?.error_description,
+    typeof err === "string" ? err : "",
+  ].join(" ");
+  if (/invalid_grant/i.test(text)) {
+    return (
+      "The Google Drive sign-in (the GDRIVE_REFRESH_TOKEN secret) has expired or been revoked. " +
+      'In Google Cloud, check that the OAuth app is set to "In production" (not "Testing", where tokens expire after 7 days), ' +
+      "then make a new refresh token in the OAuth Playground and paste it into the GDRIVE_REFRESH_TOKEN secret."
+    );
+  }
+  if (err?.source === "gemini") {
+    if (/\b429\b|RESOURCE_EXHAUSTED|quota|rate limit/i.test(text)) {
+      return (
+        "Gemini (the AI that writes the posts) said too many requests, or the free daily limit has been used up. " +
+        "Nothing is broken. The next try, about 2 hours from now, will try again. If it happens every day, check your usage in Google AI Studio."
+      );
+    }
+    if (/\b503\b|UNAVAILABLE|overloaded|high demand/i.test(text)) {
+      return "Gemini's servers were too busy to answer. Nothing is wrong with your setup. The next try, about 2 hours from now, should work.";
+    }
+    if (/AbortError|aborted|timed? ?out/i.test(text)) {
+      return "Gemini took more than 2 minutes to answer, so the bot gave up. This is usually Gemini being slow. The next try, about 2 hours from now, should work.";
+    }
+    return "Gemini (the AI that writes the posts) returned an error. If it says the API key is invalid, check the GEMINI_API_KEY secret.";
+  }
+  if (err?.source === "unsplash" || /unsplash/i.test(text)) {
+    if (/\b401\b/.test(text) || /Missing UNSPLASH_ACCESS_KEY/.test(text)) {
+      return "Unsplash (the photo site) did not accept the key. Check the UNSPLASH_ACCESS_KEY secret.";
+    }
+    if (/\b403\b|\b429\b|rate limit/i.test(text)) {
+      return "Unsplash's hourly photo limit was reached. It resets within an hour. The next try, about 2 hours from now, should work.";
+    }
+    return "The bot could not get a photo from Unsplash (the photo site). This is usually a short outage, and the next try, about 2 hours from now, should work.";
+  }
+  return null;
 }
 
 main().catch((err) => {
   console.error(err);
+  const meaning = explainError(err);
+  if (meaning) {
+    console.error(`\nWHAT THIS MEANS: ${meaning}`);
+    // Also shows as a note at the top of the run's page on GitHub
+    if (process.env.GITHUB_ACTIONS) console.log(`::error title=What this means::${meaning}`);
+  }
   process.exit(1);
 });
