@@ -1,7 +1,8 @@
 {
   "used": {
     "myth": [
-      "Spinach Is the Best Source of Iron"
+      "Spinach Is the Best Source of Iron",
+      "Frozen Vegetables Are Less Nutritious Than Fresh"
     ],
     "this_or_that": [
       "Orange vs Red Bell Pepper: Vitamin C"
@@ -24,5 +25,13 @@
       "Overnight Oats with Chia and Berries",
       "Sheet-Pan Salmon, Sweet Potato and Broccoli"
     ]
-  }
+  },
+  "posts": [
+    {
+      "date": "2026-12-22",
+      "format": "myth",
+      "topic": "Frozen Vegetables Are Less Nutritious Than Fresh",
+      "trigger": "workflow_dispatch"
+    }
+  ]
 }
