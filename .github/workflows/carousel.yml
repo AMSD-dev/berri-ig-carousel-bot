@@ -2,24 +2,40 @@ name: Berri Instagram Carousel
 
 on:
   schedule:
-    - cron: "30 15 * * *" # Daily at 15:30 UTC = 10:30 AM Toronto in winter, 11:30 AM in summer
+    # Tries every 2 hours, at 17 minutes past (away from GitHub's busy top of the hour).
+    # GitHub sometimes starts scheduled runs hours late or skips them. Once today's
+    # post exists, the later tries see it in history.json and stop without posting.
+    - cron: "17 5,7,9,11,13,15,17,19,21 * * *"
   workflow_dispatch: # Manual "Run workflow" button in GitHub
     inputs:
       format:
         description: "Optional format override (meal_blueprint, myth, this_or_that, smart_swaps, challenge, logging_101, mindset)"
         required: false
         default: ""
+      force:
+        description: "Make a post even if today already has one"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
+# Never run two at once. A new run waits for the current one to finish.
+concurrency:
+  group: berri-carousel
+  cancel-in-progress: false
+
 jobs:
   build-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15 # room for 4 Gemini tries of up to 2 minutes each
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # Always the newest version, so re-runs see the latest history.json
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -39,11 +55,29 @@ jobs:
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           FORMAT: ${{ github.event.inputs.format }}
+          FORCE: ${{ github.event.inputs.force }}
         run: npm start
 
-      - name: Commit updated topic history
+      - name: Save updated history
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add history.json
-          git diff --staged --quiet || (git commit -m "chore: record generated carousel topic" && git push)
+          if git diff --staged --quiet; then
+            echo "history.json unchanged, nothing to save."
+            exit 0
+          fi
+          git commit -m "chore: record posted carousel"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
+              echo "History saved."
+              exit 0
+            fi
+            echo "Save attempt $attempt failed, trying again in 10 seconds..."
+            git rebase --abort 2>/dev/null || true
+            sleep 10
+          done
+          echo "::error title=History not saved::Could not save history.json after 3 tries. The post is in Drive, but the next run may not know about it."
+          exit 1
