@@ -6,7 +6,8 @@
       "Only Dairy Gives You Calcium"
     ],
     "this_or_that": [
-      "Orange vs Red Bell Pepper: Vitamin C"
+      "Orange vs Red Bell Pepper: Vitamin C",
+      "Lentils vs Chicken Breast: Iron"
     ],
     "smart_swaps": [
       "Your Coffee Shop Order"
@@ -33,6 +34,12 @@
       "format": "myth",
       "topic": "Only Dairy Gives You Calcium",
       "trigger": "workflow_dispatch"
+    },
+    {
+      "date": "2026-12-23",
+      "format": "this_or_that",
+      "topic": "Lentils vs Chicken Breast: Iron",
+      "trigger": "schedule"
     }
   ]
 }
