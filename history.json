@@ -14,7 +14,8 @@
       "The Afternoon Snack Drawer"
     ],
     "challenge": [
-      "Protein at Breakfast"
+      "Protein at Breakfast",
+      "30 Different Plants in a Week"
     ],
     "logging_101": [
       "Read a Nutrition Label in 60 Seconds"
@@ -46,6 +47,12 @@
       "date": "2026-12-24",
       "format": "smart_swaps",
       "topic": "The Afternoon Snack Drawer",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-25",
+      "format": "challenge",
+      "topic": "30 Different Plants in a Week",
       "trigger": "schedule"
     }
   ]
