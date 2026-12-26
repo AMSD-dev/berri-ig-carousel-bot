@@ -18,7 +18,8 @@
       "30 Different Plants in a Week"
     ],
     "logging_101": [
-      "Read a Nutrition Label in 60 Seconds"
+      "Read a Nutrition Label in 60 Seconds",
+      "Estimate Portions with Your Hand"
     ],
     "mindset": [
       "Consistency Over Perfection",
@@ -53,6 +54,12 @@
       "date": "2026-12-25",
       "format": "challenge",
       "topic": "30 Different Plants in a Week",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-26",
+      "format": "logging_101",
+      "topic": "Estimate Portions with Your Hand",
       "trigger": "schedule"
     }
   ]
