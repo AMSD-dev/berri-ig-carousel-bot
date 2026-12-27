@@ -23,7 +23,8 @@
     ],
     "mindset": [
       "Consistency Over Perfection",
-      "The 80/20 Approach"
+      "The 80/20 Approach",
+      "No Guilt After an Off Day"
     ],
     "meal_blueprint": [
       "Iron-Rich Lentil and Spinach Bowl (with a Vitamin C Squeeze)",
@@ -60,6 +61,12 @@
       "date": "2026-12-26",
       "format": "logging_101",
       "topic": "Estimate Portions with Your Hand",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-27",
+      "format": "mindset",
+      "topic": "No Guilt After an Off Day",
       "trigger": "schedule"
     }
   ]
