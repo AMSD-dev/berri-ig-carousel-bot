@@ -29,7 +29,8 @@
     "meal_blueprint": [
       "Iron-Rich Lentil and Spinach Bowl (with a Vitamin C Squeeze)",
       "Overnight Oats with Chia and Berries",
-      "Sheet-Pan Salmon, Sweet Potato and Broccoli"
+      "Sheet-Pan Salmon, Sweet Potato and Broccoli",
+      "Yogurt Parfait with Kiwi and Pumpkin Seeds"
     ]
   },
   "posts": [
@@ -67,6 +68,12 @@
       "date": "2026-12-27",
       "format": "mindset",
       "topic": "No Guilt After an Off Day",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-28",
+      "format": "meal_blueprint",
+      "topic": "Yogurt Parfait with Kiwi and Pumpkin Seeds",
       "trigger": "schedule"
     }
   ]
