@@ -3,7 +3,8 @@
     "myth": [
       "Spinach Is the Best Source of Iron",
       "Frozen Vegetables Are Less Nutritious Than Fresh",
-      "Only Dairy Gives You Calcium"
+      "Only Dairy Gives You Calcium",
+      "A Multivitamin Covers Everything You Need"
     ],
     "this_or_that": [
       "Orange vs Red Bell Pepper: Vitamin C",
@@ -74,6 +75,12 @@
       "date": "2026-12-28",
       "format": "meal_blueprint",
       "topic": "Yogurt Parfait with Kiwi and Pumpkin Seeds",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-29",
+      "format": "myth",
+      "topic": "A Multivitamin Covers Everything You Need",
       "trigger": "schedule"
     }
   ]
