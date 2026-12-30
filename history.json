@@ -8,7 +8,8 @@
     ],
     "this_or_that": [
       "Orange vs Red Bell Pepper: Vitamin C",
-      "Lentils vs Chicken Breast: Iron"
+      "Lentils vs Chicken Breast: Iron",
+      "Banana vs Baked Potato with Skin: Potassium"
     ],
     "smart_swaps": [
       "Your Coffee Shop Order",
@@ -81,6 +82,12 @@
       "date": "2026-12-29",
       "format": "myth",
       "topic": "A Multivitamin Covers Everything You Need",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2026-12-30",
+      "format": "this_or_that",
+      "topic": "Banana vs Baked Potato with Skin: Potassium",
       "trigger": "schedule"
     }
   ]
