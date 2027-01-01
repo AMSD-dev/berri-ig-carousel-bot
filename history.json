@@ -18,7 +18,8 @@
     ],
     "challenge": [
       "Protein at Breakfast",
-      "30 Different Plants in a Week"
+      "30 Different Plants in a Week",
+      "A Fibre Food at Every Meal"
     ],
     "logging_101": [
       "Read a Nutrition Label in 60 Seconds",
@@ -95,6 +96,12 @@
       "date": "2026-12-31",
       "format": "smart_swaps",
       "topic": "The Fast-Food Drive-Thru",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2027-01-01",
+      "format": "challenge",
+      "topic": "A Fibre Food at Every Meal",
       "trigger": "schedule"
     }
   ]
