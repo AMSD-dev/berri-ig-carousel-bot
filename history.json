@@ -23,7 +23,8 @@
     ],
     "logging_101": [
       "Read a Nutrition Label in 60 Seconds",
-      "Estimate Portions with Your Hand"
+      "Estimate Portions with Your Hand",
+      "Log a Restaurant Meal"
     ],
     "mindset": [
       "Consistency Over Perfection",
@@ -102,6 +103,12 @@
       "date": "2027-01-01",
       "format": "challenge",
       "topic": "A Fibre Food at Every Meal",
+      "trigger": "schedule"
+    },
+    {
+      "date": "2027-01-02",
+      "format": "logging_101",
+      "topic": "Log a Restaurant Meal",
       "trigger": "schedule"
     }
   ]
